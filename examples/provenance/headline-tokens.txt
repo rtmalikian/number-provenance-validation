@@ -1,0 +1,9 @@
+# Headline tokens (title + abstract): adversary clears each one
+N0001 seven (line 1, Worked example: a seven-number manuscript) # Worked example: a seven-number manuscript
+N0002 200 (line 5, Abstract) Of 200 cases, 50 merged (25.0%). An external study reported that 71% of
+N0003 50 (line 5, Abstract) Of 200 cases, 50 merged (25.0%). An external study reported that 71% of
+N0004 25.0% (line 5, Abstract) Of 200 cases, 50 merged (25.0%). An external study reported that 71% of
+N0005 71% (line 5, Abstract) Of 200 cases, 50 merged (25.0%). An external study reported that 71% of
+N0006 [2] (line 6, Abstract) papers relied on private datasets [2]. Phase 1 had 10 cases.
+N0007 1 (line 6, Abstract) papers relied on private datasets [2]. Phase 1 had 10 cases.
+N0008 10 (line 6, Abstract) papers relied on private datasets [2]. Phase 1 had 10 cases.
