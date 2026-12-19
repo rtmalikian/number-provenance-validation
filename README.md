@@ -37,8 +37,9 @@ This repository is that proof layer: an open, deterministic, agent-run validatio
 | Percent/proportion scale trick (0.194 proving 19.4%) | Scale conversions must be declared and adversary-confirmed |
 | Number with no citation nearby | Citation proximity check on external values |
 | Headline number nobody re-checked | Title and abstract tokens form a headline lock the adversary must clear |
+| Second validator never actually traced the headlines | Gate-enforced blind Validator B headline coverage: every headline token needs B's own source quote proving the value, or a settled B disagreement; shipping checks require it (`--require-b-coverage`) |
 
-The gate proves itself before it proves anything else: `selftest` runs eleven seeded-error cases (hallucinated value, swapped denominator, stale value, short quote, inverted CI, source-pin mismatch, missing denominator, spelled-number equivalence in both directions, a wrong spelled count, a year-to-day date range, clean control) and must pass 11/11 after any change to the validator.
+The gate proves itself before it proves anything else: `selftest` runs fifteen seeded-error cases (hallucinated value, swapped denominator, stale value, short quote, inverted CI, source-pin mismatch, missing denominator, spelled-number equivalence in both directions, a wrong spelled count, a year-to-day date range, blind Validator B missing a headline token, B's quote disproving the headline value, B absent when coverage is required, clean control) and must pass 15/15 after any change to the validator. Field proof: a real 727-token ledger passed the previous gate on Validator A alone while B's headline traces were still pending; the current gate fails it with exactly those headline items until B lands.
 
 ## How it works
 
