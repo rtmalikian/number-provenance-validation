@@ -512,7 +512,8 @@ def load_csv(path):
 
 
 def cmd_check(manuscript, ledger_path, citations_path=None,
-              stale_path=None, brief_path=None) -> int:
+              stale_path=None, brief_path=None, ledger_b_path=None,
+              require_b=False) -> int:
     text = read_text(manuscript)
     text_lines = text.splitlines()
     tokens = extract_tokens(text)
@@ -776,6 +777,101 @@ def cmd_check(manuscript, ledger_path, citations_path=None,
                                  f"plotted value {fr.get('value')} disagrees with "
                                  f"claim {fck} values {sorted(vals)}",
                                  "Rebuild the figure from the verified claim value"))
+
+    # Blind second-validator headline coverage (v2.2): dual validation is
+    # a gate property, not a protocol promise. Every headline token
+    # (title + abstract, headline-tokens.txt) must have been traced by
+    # blind Validator B to a source whose quote proves the value, or
+    # flagged MISMATCH by B and settled in a discrepancies record.
+    # Shipping checks pass --require-b-coverage (the manuscript QA gate
+    # always does), so a PASS can never rest on Validator A alone.
+    prov_dir = Path(ledger_path).parent
+    b_path = Path(ledger_b_path) if ledger_b_path else prov_dir / "ledgerB.csv"
+    headline_ids = []
+    hpath = prov_dir / "headline-tokens.txt"
+    if hpath.exists():
+        for line in hpath.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                headline_ids.append(s.split()[0])
+    if not headline_ids:
+        headline_ids = [t["id"] for t in tokens
+                        if "abstract" in (t["section"] or "").lower()
+                        or int(t["location"].split()[1]) <= 3]
+    token_by_id = {t["id"]: t for t in tokens}
+    if b_path.exists():
+        b_by_id = {}
+        for br in load_csv(b_path):
+            b_by_id.setdefault(br.get("id", ""), br)
+        discrepancy_text = ""
+        for dpath in sorted(prov_dir.glob("discrepancies*.md")):
+            discrepancy_text += dpath.read_text(encoding="utf-8",
+                                                 errors="ignore")
+        for hid in headline_ids:
+            t = token_by_id.get(hid)
+            if t is None:
+                continue  # stale headline lock; coverage check flags it
+            br = b_by_id.get(hid)
+            if br is None:
+                problems.append((hid, t["token_raw"], t["location"],
+                                 "headline token never traced by blind "
+                                 "Validator B (no ledgerB row)",
+                                 "Validator B traces this headline token "
+                                 "to an opened source, then re-validate"))
+                continue
+            b_status = (br.get("status") or "").strip().upper()
+            b_cat = (br.get("category") or "").strip().upper()
+            b_quote = (br.get("verbatim_quote_or_cell") or "").strip()
+            if b_status == "VERIFIED":
+                if b_cat == "STRUCTURAL_ALLOWLIST":
+                    if len((br.get("notes") or "").strip()) < 12:
+                        problems.append((hid, t["token_raw"], t["location"],
+                                         "Validator B allowlisted a headline "
+                                         "token without a stated reason",
+                                         "State why this headline token is "
+                                         "not an evidence claim"))
+                elif not (br.get("source_id") or "").strip() or not b_quote:
+                    problems.append((hid, t["token_raw"], t["location"],
+                                     "Validator B marked a headline token "
+                                     "VERIFIED without source and quote",
+                                     "Validator B records the opened source "
+                                     "and verbatim quote or cell"))
+                elif not (value_in_quote(t["value_normalized"], b_quote)
+                          or quote_recomputes_pct(t["value_normalized"],
+                                                  b_quote)):
+                    problems.append((hid, t["token_raw"], t["location"],
+                                     "Validator B's quote does not prove "
+                                     "the headline value",
+                                     "Re-trace to a source quote containing "
+                                     "the value or its recomputing inputs"))
+            elif b_status == "MISMATCH":
+                if hid not in discrepancy_text:
+                    problems.append((hid, t["token_raw"], t["location"],
+                                     "Validator B flagged this headline "
+                                     "token MISMATCH and no discrepancies "
+                                     "record settles it",
+                                     "Reconcile A/B by re-opening the source "
+                                     "and record the settlement"))
+            else:
+                problems.append((hid, t["token_raw"], t["location"],
+                                 f"Validator B left this headline token "
+                                 f"{b_status or 'blank'}, not traced",
+                                 "Validator B traces this headline token "
+                                 "to an opened source, then re-validate"))
+    elif require_b:
+        for hid in headline_ids:
+            t = token_by_id.get(hid)
+            if t is None:
+                continue
+            problems.append((hid, t["token_raw"], t["location"],
+                             "blind Validator B coverage required for "
+                             "shipping but no ledgerB.csv exists",
+                             "Run blind Validator B over every headline "
+                             "token, then re-validate"))
+    else:
+        print("NOTE: no ledgerB.csv; blind Validator B headline coverage "
+              "not enforced in this check. Shipping requires "
+              "--require-b-coverage (the manuscript QA gate passes it).")
 
     if citations_path:
         if not Path(citations_path).exists():
@@ -1066,7 +1162,7 @@ def cmd_selftest() -> int:
     import tempfile
     results = []
 
-    def run_case(name, manuscript_text, mutate, expect_pass):
+    def run_case(name, manuscript_text, mutate, expect_pass, require_b=False):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             ms = td / "mini.md"
@@ -1119,7 +1215,8 @@ def cmd_selftest() -> int:
                 "authors_match,year_match,title_match,claim_support,status,notes\n"
                 "1,Doe 2026,10.1000/selftest,Crossref,yes,yes,yes,yes,VERIFIED,\n",
                 encoding="utf-8")
-            code = cmd_check(str(ms), str(ledger), str(cites), str(stale))
+            code = cmd_check(str(ms), str(ledger), str(cites), str(stale),
+                             require_b=require_b)
             ok = (code == 0) == expect_pass
             results.append((name, ok, code))
             print(f"SELFTEST {name}: gate exit {code}, expected "
@@ -1205,6 +1302,34 @@ def cmd_selftest() -> int:
                            "Reports from 1 January 2019 to 22 October 2026 "
                            "were eligible. The treated group had 72 events."),
              date_row, True)
+
+    def write_b(rows, td, drop_pct=False, corrupt_pct=False):
+        b_rows = []
+        for r in rows:
+            br = dict(r)
+            br["validator"] = "ValidatorB-selftest"
+            if "%" in br["token_raw"]:
+                if drop_pct:
+                    continue
+                if corrupt_pct:
+                    br["verbatim_quote_or_cell"] = \
+                        "treated,50,121 events of total"
+            b_rows.append(br)
+        with open(td / "ledgerB.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=LEDGER_FIELDS)
+            w.writeheader()
+            for br in b_rows:
+                w.writerow({k: br.get(k, "") for k in LEDGER_FIELDS})
+    run_case("b-coverage-passes", clean,
+             lambda rows, td: write_b(rows, td), True, require_b=True)
+    run_case("b-missing-headline-fails", clean,
+             lambda rows, td: write_b(rows, td, drop_pct=True), False,
+             require_b=True)
+    run_case("b-headline-quote-disproves-fails", clean,
+             lambda rows, td: write_b(rows, td, corrupt_pct=True), False,
+             require_b=True)
+    run_case("b-absent-required-fails", clean,
+             lambda rows, td: None, False, require_b=True)
 
     broken = [n for n, ok, _ in results if not ok]
     if broken:
@@ -1296,12 +1421,15 @@ def main(argv):
     if cmd == "check":
         if len(argv) < 4:
             print("usage: check <manuscript> <ledger.csv> [--citations C] "
-                  "[--stale S] [--brief B]")
+                  "[--stale S] [--brief B] [--ledger-b B] "
+                  "[--require-b-coverage]")
             return 2
         def opt(name):
             return argv[argv.index(name) + 1] if name in argv else None
         return cmd_check(argv[2], argv[3], opt("--citations"),
-                         opt("--stale"), opt("--brief"))
+                         opt("--stale"), opt("--brief"),
+                         ledger_b_path=opt("--ledger-b"),
+                         require_b="--require-b-coverage" in argv)
     if cmd == "check-pdf":
         if len(argv) < 4:
             print("usage: check-pdf <manuscript.md> <manuscript.pdf> "
