@@ -186,6 +186,20 @@ for revision on failure:
    count, and a year-to-day date range that must not read as an
    inverted interval); a broken selftest means the
    validator itself is broken and nothing ships.
+10. **Blind Validator B headline coverage (v2.2, 2026-12-19)**: dual
+    validation is enforced by the gate, not just promised by protocol.
+    Every headline token in `headline-tokens.txt` must carry a blind
+    Validator B trace in `provenance/ledgerB.csv`: B's source quote
+    must prove the value (or its recomputing inputs), or B flagged it
+    MISMATCH and a `discrepancies*.md` record settles the disagreement.
+    Shipping checks pass `--require-b-coverage` (the manuscript QA
+    gate always does), so no PASS can rest on Validator A alone.
+    Selftest grows to 15 mutations, including B missing a headline
+    token, B's quote disproving the headline value, and B absent
+    under `--require-b-coverage`. Field proof on day one: Review 2's
+    loop-3 ledger passed the old gate 727/727 on Validator A while
+    B's loop-3 headline traces were still UNVERIFIED; v2.2 fails it
+    with exactly those 55 headline items until B lands.
 
 ## Standing stale-number bans
 
