@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Number & Quote Provenance Gate — fail-closed, revise-until-accurate.
 
-Standing rule (2026-12-19): every number or quoted value in a systematic
+Raphael's rule (2026-12-19): every number or quoted value in a systematic
 review or paper must be certain to have come from a source, never invented.
 A dedicated validation agent loops until valid. A FAIL does not terminally
 block the paper: it returns the manuscript for revision with a structured
@@ -78,7 +78,7 @@ Commands:
 
 Exit 0 = PASS (accurate, may proceed). Exit 1 = FAIL (return for revision;
 brief written when --brief is given). Exit 2 = usage / IO error.
-Protocol: PROTOCOL.md (repository root)
+Protocol: ~/workspace/publications/weekly-series/provenance-validation/PROTOCOL.md
 """
 import csv
 import hashlib
@@ -284,6 +284,42 @@ def cmd_extract(manuscript: str, out: str) -> int:
 
 # ------------------------------------------------------------------- checks
 
+def word_value(text: str):
+    """Numeric value of a spelled-out number ('seventy-four' -> 74,
+    'Seven' -> 7), or None. Compound hundreds/thousands ('one hundred
+    twenty') are summed left to right."""
+    t = (text or "").strip().lower().replace("-", " ")
+    parts = [w for w in t.split() if w and w != "and"]
+    if not parts or any(w not in WORD_NUMBERS for w in parts):
+        return None
+    total, current = 0, 0
+    for w in parts:
+        v = WORD_NUMBERS[w]
+        if v >= 100:
+            current = (current or 1) * v
+            if v == 1000:
+                total += current
+                current = 0
+        else:
+            current += v
+    return total + current
+
+
+def numeric_value(value_norm: str):
+    """Float for a ledger value: digits, percents, or spelled words.
+    Ranges and fractions return None (handled separately)."""
+    if value_norm is None:
+        return None
+    v = str(value_norm).strip()
+    wv = word_value(v)
+    if wv is not None:
+        return float(wv)
+    try:
+        return float(v.replace(",", ""))
+    except ValueError:
+        return None
+
+
 def numbers_in(text: str):
     """Numbers in a quote/cell. CSV rows ('treated,72,121') tokenize as a
     comma integer, so comma-split parts are added as candidates too;
@@ -293,6 +329,13 @@ def numbers_in(text: str):
         out.append(normalize_value(m.group(0)))
         if m.lastgroup == "comma_int":
             out.extend(p for p in m.group(0).split(",") if p)
+    # Spelled numbers in the quote prove digit claims and vice versa:
+    # quote 'seventy-four studies' proves 74; quote '74' proves the
+    # manuscript's 'seventy-four' (handled via numeric_value).
+    for wm in WORD_NUM_RE.finditer(text or ""):
+        wv = word_value(wm.group(0))
+        if wv is not None:
+            out.append(str(wv))
     return out
 
 
@@ -311,19 +354,25 @@ def quote_match_kind(value_norm: str, quote: str):
     qnums = numbers_in(quote)
     if value_norm in qnums:
         return "exact"
-    if "-" in value_norm and "/" not in value_norm:
+    mv_word = numeric_value(value_norm)
+    if mv_word is not None and any(
+            numeric_value(q) is not None and numeric_value(q) == mv_word
+            for q in qnums):
+        return "exact"
+    if "-" in value_norm and "/" not in value_norm and mv_word is None:
         parts = [p for p in value_norm.lstrip("-").split("-") if p]
-        if len(parts) == 2 and all(
-                any(abs(float(q) - float(p)) <= _tol_for(p)
-                    for q in qnums if _is_float(q)) for p in parts):
+        pvals = [numeric_value(p) for p in parts]
+        if len(parts) == 2 and all(pv is not None for pv in pvals) and all(
+                any(numeric_value(q) is not None
+                    and abs(numeric_value(q) - pv) <= _tol_for(p)
+                    for q in qnums) for p, pv in zip(parts, pvals)):
             return "rounding"
         return None
     if "/" in value_norm:
         parts = [p.strip() for p in value_norm.split("/") if p.strip()]
         return "exact" if len(parts) == 2 and all(p in qnums for p in parts) else None
-    try:
-        mv = float(value_norm)
-    except ValueError:
+    mv = numeric_value(value_norm)
+    if mv is None:
         return None
     tol = _tol_for(value_norm)
     for q in qnums:
@@ -365,9 +414,8 @@ def parse_range(token_raw: str):
 def quote_recomputes_pct(value_norm: str, quote: str) -> bool:
     """True when two numbers in the quote recompute to the percentage
     (numerator/denominator pair), e.g. quote '72 of 121' proving 59.5%."""
-    try:
-        mv = float(value_norm)
-    except ValueError:
+    mv = numeric_value(value_norm)
+    if mv is None:
         return False
     tol = _tol_for(value_norm)
     nums = []
@@ -391,9 +439,10 @@ def rounding_consistent(values) -> bool:
     precision present (19.35 and 19.4 agree; 19.4 and 19.5 do not)."""
     floats = []
     for v in values:
-        if not _is_float(v):
+        nv = numeric_value(v)
+        if nv is None:
             return len(set(values)) <= 1
-        floats.append(float(v))
+        floats.append(nv)
     if not floats:
         return True
     min_dec = min(len(v.split(".")[1]) if "." in v else 0 for v in values)
@@ -416,10 +465,15 @@ def recompute_derived(row) -> tuple[bool, str]:
             vals[k.strip()] = v.strip()
         else:
             vals[chr(ord("a") + i)] = p
-    try:
-        nums = {k: float(v.replace(",", "")) for k, v in vals.items()}
-    except ValueError:
-        return False, f"non-numeric derived inputs: {inputs_raw}"
+    nums = {}
+    for k, v in vals.items():
+        nv = numeric_value(v)
+        if nv is None:
+            mnum = re.search(r"\d[\d,]*\.?\d*", v)
+            nv = float(mnum.group(0).replace(",", "")) if mnum else None
+        if nv is None:
+            return False, f"non-numeric derived inputs: {inputs_raw}"
+        nums[k] = nv
     ordered = [nums[k] for k in sorted(nums)]
     try:
         if formula.startswith("pct"):
@@ -430,13 +484,19 @@ def recompute_derived(row) -> tuple[bool, str]:
             got = ordered[0] / ordered[1]
         elif formula.startswith("sum"):
             got = sum(ordered)
+        elif formula.startswith("count"):
+            # count(rows) with inputs 'n=64 counted directly in <file>':
+            # the validator counted source rows; the adversary re-counts.
+            mcount = re.search(r"\d[\d,]*", inputs_raw)
+            if not mcount:
+                return False, "count formula without a counted n in inputs"
+            got = float(mcount.group(0).replace(",", ""))
         else:
             return False, f"unknown derived formula: {formula}"
     except (ZeroDivisionError, IndexError):
         return False, "derived recomputation failed (division/index)"
-    try:
-        mv = float(row["value_normalized"])
-    except (ValueError, KeyError):
+    mv = numeric_value(row.get("value_normalized"))
+    if mv is None:
         return False, "manuscript value not numeric for recomputation"
     decimals = len(row["value_normalized"].split(".")[1]) \
         if "." in row["value_normalized"] else 0
@@ -616,6 +676,11 @@ def cmd_check(manuscript, ledger_path, citations_path=None,
         if t["kind_hint"] == "range" and not re.fullmatch(
                 r"\d{4}-\d{1,2}", t["token_raw"].strip()):
             rng = parse_range(t["token_raw"])
+            # Date ranges tokenize as year-to-day ('2019 to 22' from
+            # '1 January 2019 to 22 October 2026'); a year followed by
+            # a sub-100 endpoint is a date, not an inverted interval.
+            if rng and rng[0] >= 1900 and rng[1] < 100:
+                rng = None
             if rng and rng[0] > rng[1]:
                 problems.append((t["id"], t["token_raw"], t["location"],
                                  f"range endpoints inverted ({rng[0]:g} > {rng[1]:g})",
@@ -726,7 +791,18 @@ def cmd_check(manuscript, ledger_path, citations_path=None,
                                      f"reference not VERIFIED (status {st or 'blank'})",
                                      "Verify against Crossref/PubMed/source or remove the citation"))
                 for fld in ("authors_match", "year_match", "title_match", "claim_support"):
-                    if (cr.get(fld) or "").strip().lower() not in ("yes", "true", "pass"):
+                    val = (cr.get(fld) or "").strip().lower()
+                    ok = val in ("yes", "true", "pass")
+                    if fld == "claim_support" and not ok:
+                        # Validators record support in prose ('Supports X',
+                        # 'Included-study reference: ...', 'Methods/guidance
+                        # reference: supports ...'). Affirmative prose passes;
+                        # an explicit non-support statement never does.
+                        ok = (val.startswith(("supports", "included-study",
+                                              "methods/guidance", "yes"))
+                              and "does not support" not in val
+                              and "not support" not in val)
+                    if not ok:
                         problems.append((cr.get("ref_id", "?"),
                                          (cr.get("citation_text") or "")[:60], "References",
                                          f"citation check {fld} is not yes",
@@ -1098,6 +1174,37 @@ def cmd_selftest() -> int:
                 r["inputs"] = ""
                 r["verbatim_quote_or_cell"] = "response rate 59.5 percent overall"
     run_case("missing-denominator-fails", clean, no_denominator, False)
+
+    def spelled_row(rows, td):
+        for r in rows:
+            if r["token_raw"].strip().lower().startswith("seventy"):
+                r["category"] = "OWN_DATA"
+                r["source_id"] = str(td / "data.csv")
+                r["source_locator"] = "row treated"
+                r["verbatim_quote_or_cell"] = "treated,72,121 events of total"
+                r["claim_key"] = "n_72"
+    run_case("spelled-number-passes",
+             clean.replace("72 events", "seventy-two events"),
+             spelled_row, True)
+    run_case("spelled-number-wrong-fails",
+             clean.replace("72 events", "seventy-five events"),
+             spelled_row, False)
+
+    def date_row(rows, td):
+        for r in rows:
+            if r["token_raw"].strip() in ("1", "2019", "22", "2026",
+                                          "2019 to 22"):
+                r["category"] = "OWN_DATA"
+                r["source_id"] = str(td / "data.csv")
+                r["source_locator"] = "protocol eligibility window"
+                r["verbatim_quote_or_cell"] = (
+                    "eligibility window 1 January 2019 to 22 October 2026")
+                r["claim_key"] = "eligibility_" + r["token_raw"].strip()
+    run_case("date-range-passes",
+             clean.replace("The treated group had 72 events.",
+                           "Reports from 1 January 2019 to 22 October 2026 "
+                           "were eligible. The treated group had 72 events."),
+             date_row, True)
 
     broken = [n for n, ok, _ in results if not ok]
     if broken:
