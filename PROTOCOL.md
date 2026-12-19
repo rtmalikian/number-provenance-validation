@@ -181,7 +181,10 @@ for revision on failure:
 9. **Selftest**: `number_provenance_gate.py selftest` runs seeded-error
    mutations (hallucinated value, swapped denominator, stale value,
    short quote, inverted CI, pin mismatch, missing denominator) and
-   must pass 8/8 after any gate change; a broken selftest means the
+   must pass 11/11 after any gate change (the 11 cases include
+   spelled-number equivalence in both directions, a wrong spelled
+   count, and a year-to-day date range that must not read as an
+   inverted interval); a broken selftest means the
    validator itself is broken and nothing ships.
 
 ## Standing stale-number bans
