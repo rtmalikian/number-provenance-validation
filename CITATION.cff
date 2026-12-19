@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this system, please cite it as below."
+title: "Number Provenance Validation: Stop Hallucinated Numbers and Fabricated Citations in Research Papers"
+type: software
+authors:
+  - family-names: Malikian
+    given-names: Raphael
+    orcid: "https://orcid.org/0009-0008-4326-4205"
+    affiliation: "Independent researcher"
+repository-code: "https://github.com/rtmalikian/number-provenance-validation"
+url: "https://github.com/rtmalikian/number-provenance-validation"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-19"
+keywords:
+  - AI hallucination detection
+  - fabricated citations
+  - research integrity
+  - systematic review
+  - meta-analysis
+  - citation verification
+  - LLM evaluation
+  - reproducible research
+  - number provenance
+abstract: "A revise-until-accurate validation system for research papers: every numeric token in a manuscript is extracted deterministically, traced by two blind validators to an opened source with a verbatim quote or dataset cell, attacked by an adversary agent, recomputed where derived, reconciled against the built PDF, and gated at 100% verified. Failures return the manuscript for revision with a structured brief; accuracy is never waived."
