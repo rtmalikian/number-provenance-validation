@@ -38,7 +38,7 @@ This repository is that proof layer: an open, deterministic, agent-run validatio
 | Number with no citation nearby | Citation proximity check on external values |
 | Headline number nobody re-checked | Title and abstract tokens form a headline lock the adversary must clear |
 
-The gate proves itself before it proves anything else: `selftest` runs eight seeded-error mutations (hallucinated value, swapped denominator, stale value, short quote, inverted CI, source-pin mismatch, missing denominator, clean control) and must pass 8/8 after any change to the validator.
+The gate proves itself before it proves anything else: `selftest` runs eleven seeded-error cases (hallucinated value, swapped denominator, stale value, short quote, inverted CI, source-pin mismatch, missing denominator, spelled-number equivalence in both directions, a wrong spelled count, a year-to-day date range, clean control) and must pass 11/11 after any change to the validator.
 
 ## How it works
 
