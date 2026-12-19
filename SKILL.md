@@ -41,7 +41,10 @@ Workflow: `workflow/number-provenance-validation-loop.js`
 4. Verify yourself before reporting: re-run gate `check` and
    `check-pdf` on the final manuscript, ledger and PDF and confirm both
    PASS. A workflow report alone is not proof. After any gate script
-   change, `selftest` must pass 8/8 before the gate is trusted.
+   change, `selftest` must pass 11/11 before the gate is trusted.
+   Spelled-out counts trace exactly like digits (the gate equates
+   'seventy-four' with 74 in both directions); rhetorical 'one'
+   tokens are allowlisted with a reason or proven by a count.
 
 ## Validator rules (non-negotiable)
 
